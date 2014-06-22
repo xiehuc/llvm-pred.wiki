@@ -1,0 +1,18 @@
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyfoot{}
+\usepackage{xeCJK}
+% 设置页面间距
+\usepackage[top=1in, bottom=1in, left=1.25in, right=1.25in]{geometry}
+% 设置字体
+\setCJKmainfont[BoldFont=文泉驿正黑, ItalicFont=AR PL UKai CN]{AR PL UMing CN}
+% 添加页码
+\cfoot{\thepage}
+\usepackage{xcolor}
+% support red role
+\providecommand{\DUrolered}[1]{
+\textcolor{red}{#1}
+}
+\providecommand{\DUroleredi}[1]{
+	\textcolor{red}{\emph{#1}}
+}
