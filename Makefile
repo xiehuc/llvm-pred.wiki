@@ -5,8 +5,8 @@ cookbook:cookbook.rst rst2xetex.sty
 	xelatex $@.tex
 
 loop:loops.rst rst2xetex.sty
-	rst2xetex --latex-preamble="" --stylesheet=rst2xetex.sty $@ > $@.tex
+	rst2xetex --latex-preamble="" --stylesheet=rst2xetex.sty $< > $@.tex
 	xelatex $@.tex
 
 clean:
-	rm *.log *.aux *.out
+	rm cookbook.log loop.log *.aux *.out *.tex *.toc
