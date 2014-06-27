@@ -742,3 +742,48 @@ __ graph/ddg.svg
 expr()的使用是和pretty_print的完全一样. 关键在于需要在config.h.in中使用宏定义
 ``CYCLE_EXPR_USE_DDG`` 指定是使用expr()还是pretty_print. 然后在原来pretty_print
 生成的表达式的位置, 就会使用expr()来代替pretty_print.
+
+13. SLGlobalProfiling
+=======================
+
+SLGlobalProfiling 见llvm-prof的wiki. 它的使用方法是::
+
+   $ opt -load libLLVMProfiling.so -insert-slg-profiling input.bc -o output.bc
+
+然后编译运行, 生成出来的out文件使用 ``llvm-prof input.bc llvmprof.out`` 查看, (
+由于它取得的结果不是一个次数, 所以不支持unsort, list-all等等方法) 例如::
+
+    39.   %13 = load i32* @__linear_MOD_nactive, align 4, !tbaa !0
+     -->  store i32 %170, i32* @__linear_MOD_nactive, align 4, !tbaa !0		 ## __linear_MOD_initdof:"42"	
+    40.   %28 = load i32* %27, align 4, !tbaa !0
+     -->  store i32 %11, i32* %36, align 4, !tbaa !0		 ## __linear_MOD_formhalodofck:"6"	
+    41.   %40 = load i32* @__linear_MOD_nactive, align 4, !tbaa !0
+     -->  store i32 %170, i32* @__linear_MOD_nactive, align 4, !tbaa !0		 ## __linear_MOD_initdof:"42"	
+    42.   %49 = load i32* %48, align 4, !tbaa !0
+     -->  store i32 %116, i32* %128, align 4, !tbaa !0		 ## __linear_MOD_initdof:"33"	
+    43.   %17 = load i32* @__simple_domain_MOD_nblocks_tropic, align 4, !tbaa !0
+
+表明 编号为39的load指令依赖的store指令为 i32 %170. 同时位于
+``__linear_MOD_initdof`` 函数的 ``"42"`` 号基本块内.
+
+14. 带Profiling的Resolver
+==========================
+
+Resolver<SLGResolve> 能够读取SLGProfiling的信息, 并用于分析依赖. 
+
+新代码中LoopSimplify依赖了ProfileInfo. 是一个AnalysisGroup. 如果什么都不做, 它
+就是用NoProfileInfo实现. 什么数据都不提供. 但是如果我们在opt中指定. 它就会初始
+化好ProfileInfo.
+
+然后又因为我们使用的是 Resolver<UseOnlyResolve,SLGResolve>. 在UseOnlyResolve分
+析失败之后, 就会去尝试SLGResolve. 于是我们之前指定的ProfileInfo就生效了.
+
+命令行指定ProfileInfo使用的是::
+
+   opt -load src/libLLVMPred.so -profile-info-file=llvmprof.out -profile-loader -Ddg -loop-cycle-simplify input.bc
+
+.. note::
+
+   但是,实际上在修了一个UseOnlyResolve的bug之后. 大部分情况UseOnlyResolve在全局
+   变量上都能解析出来, 因此也就不会去用SLGResolve. 导致SLGResolve的发挥的效果比
+   我们预想得要小得多得多.

@@ -368,8 +368,8 @@ Resolver这个类提供了统一方便的依赖分析途径. 它是一个模板�
     deep_solve是一个抽象函数, 其实现又模板参数来指定. 输出的那条指令继续丢给
     direct_solve分析, 一直到不能够分析出结果为止.
 
-direct_solve的分析的计算比较轻松, 但是deep_solve的计算则比较耗能, 所以Resolver
-提供了统一的Cache. 只要一次分析, 下次查询同一条指令的时候能够直接从Cache中拿出
+direct_solve的分析的计算比较轻松, 但是deep_solve的计算则比较耗能, **所以Resolver
+提供了统一的Cache** . 只要一次分析, 下次查询同一条指令的时候能够直接从Cache中拿出
 结果. Resolver提供三种不同的 deep_solve 实现. 分别是:
 
 1.  *NoResolve* : 不提供有价值的依赖分析, 输入什么直接输出出去. 由于输出的被
@@ -389,7 +389,8 @@ direct_solve的分析的计算比较轻松, 但是deep_solve的计算则比较�
     似乎在代码的位置上先于分析的指令的, 在Use列表中都在该指令之后. 因此, 我们通
     过扫描分析的指令之后的位置, 找出第一条Store语句, 就是所依赖的结果了. 但是这
     个断言并不是绝对成立的, 只是经验上似乎是如此. 所以可能会引起错误.
-3.  *MDAResolve* : 使用 *MemoryDependenciesAnalysis* 框架的分析方法. 由于它的初
+3.  *SLGResolve* : 使用 SLGProfiling信息来分析, 能够提供一些全局变量的读写依赖分析
+4.  *MDAResolve* : 使用 *MemoryDependenciesAnalysis* 框架的分析方法. 由于它的初
     始化需要显示的传递MDA进去, 所以调用上有些不同::
 
       Resolver<MDAResolve> R;
@@ -452,6 +453,49 @@ ResolveResult, 也可以使用DDGraph来遍历. 但是两者还是有细微的�
 际上是不同的参数, 但是没有体现出来), 然后这条Call指令又依赖了复数的store指令(实
 际上是不同的参数,但是没有体现出来). 由于这个原因. 直接使用DDGraph遍历在遍历到
 Call指令的时候需要手工查询一下依赖的到底是具体的哪个参数.
+
+Q: ResolverPass: 跨Pass缓存Resolver
+------------------------------------
+
+虽然Resolver提供了缓存能力, 但是它主要是使用栈变量方式储存, 本身会随着作用域的
+结束而释放.所以为了能在不同的Pass中保持Resolver的缓存数据, 使用ResolverPass. 它
+是一个空Pass, 本身不会进行任何优化. 需要使用Resolver的只需要将它作为依赖加入到
+AU中即可.
+
+它提供 ``getResolver<T>()`` 方法, 可以取得某一种类型的Resolver. ResolverPass的
+内存设计为不同类型的Resolver只有一份, 持有自己的缓存. 互相不交换. 也就是无论何
+时, 调用getResolver<T>()两次, 获取的是同一个对象. 又由于Resolver自身的缓存机制,
+所以说能够在Pass间保持缓存.
+
+Q: ResolverSet: 连续依赖分析
+---------------------------
+
+为了能够同时使用复数个分析. 有两种方法. 一种是先用 ``getResolver<T1>()`` 分析一
+遍. 然后把所有unsolved的结果用 ``getResolver<T2>()`` 再分析一遍. 但是这种方法的
+交叉性不是很好. 也许用T2分析不出来的再用T1就能够分析出来. 或者反之. 而这种做法
+就不能够回炉分析.
+
+所以又单独设计出来ResolverSet, 名字上是一个Resolver的集合. 它能够同时使用T1和T2
+进行分析. 通过 ``ResolverPass::getResolverSet<T1,T2,...>()`` 来获取一个实例(使
+用c++11的变参模板,十分高级的哟). 注意它是一个栈变量. 用完就丢弃的. 它保持着各个
+Resolver<T>的一个引用. 又因为各个Resolver来自ResolverPass, 也就是说它们的缓存数
+据还能共用! 它的使用和普通的Resolver类似. 每次进行deep_resolve的时候会先用T1分
+析, 没有结果就继续用T2分析, 依次进行.
+
+ResolverSet实际上和AnalysisGroup的定位有些类似. 不同的是AnalysisGroup是使用隐式
+的指定实现, 在opt中调用一些特别的Pass来提供AnalysisGroup. 而ResolverSet是显示的
+指定. 在编码的时候就指定先用UseOnlyResolve. 再用SLGResolve等等. 因为我们的
+SlashShrink设计需要指定最后必须用NoResolve来进行封闭. 而其它情况下很难用到
+NoResolve.
+
+因为一些分析需要用特殊的initial方法来初始化一下. 而ResolverSet无法再访问单个的
+成员了. 所以需要先用getResolver<T>()去访问它的实现, 并先初始化好.再用
+ResolverSet::
+
+   ResolverPass& RP;
+   ProfileInfo& PI;
+   RP.getResolver<SLGResolve>().get_impl().initial(PI);
+   RP.getResolverSet<UseOnlyResolve,SLGResolve>().resolve(...);
 
 Q: MDAResolve的实现
 ----------------------
