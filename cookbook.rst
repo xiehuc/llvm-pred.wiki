@@ -420,6 +420,14 @@ Use是一个非常有用的结构,能够建立使用与被使用者之间的关�
 ResolveResult结构的遍历过程就是建立DDGraph的过程. 所以可以直接使用
 ResolveResult, 也可以使用DDGraph来遍历. 但是两者还是有细微的差别. 在后面会具体说道.
 
+resolved和unsolved的成份都比较简单. 容易理解. 关键是映射表, 可以认为是杂乱地存
+放了许多单一的映射关系. 这些关系单独拿出来看没有用, 但是如果选择了一个根节点,
+可以将这些映射一条一条地串成一个树. 也就是数据依赖图::
+
+   a ---> c;                c   b - d
+   b ---> d;   ======>       \ /
+   a ---> b;                  a  
+
 首先选定一个根节点,然后根据SSA进行递归. 这些递归经过的节点都已经在resolved列表
 中的话就说明它是已经被解析的了. 如果遍历到的节点发现在unsolved中, 那说明已经结
 束了. 该节点是没有被解析出来的. 如果在resolved列表中,并且发现它还在隐式依赖映射
@@ -438,8 +446,8 @@ ResolveResult, 也可以使用DDGraph来遍历. 但是两者还是有细微的�
    %4(Argument*) ---> {store %5, %4; %5}
 
    define get_param( %4, %3 ) {
-   ....
-   store %5 %4
+     ....
+     store %5 %4
    }
 
 
@@ -632,6 +640,61 @@ DDGraph完全的具有这样的结构, 所以在其基础上实现expr是十分�
 果是三个字符串相连就必须使用复数的Twine, 或者直接固化为string. Twine的优势在于
 它是延迟计算. 这样延迟下来, 总能减少几次十分消耗内存和CPU的字符串连接运算, 特别
 是在每个节点都需要多次连接的情况下.
+
+Q: 全局变量解析: GVInfo
+------------------------
+
+使用GVInfo类来提供全局变量的解析能力. 该Pass的计算过程和Resolver是相反的,
+Resolver是自底向上的, 给定结果, 反向查找输入. GVInfo是给定输入, 即全局变量. 寻
+找更改全局变量的Store语句.
+
+在这个问题上, 关键的一点是别名问题的出现. 即可能不是直接通过store 全局变量来修
+改的. 而是先获取指向全局变量的指针. 然后通过指针来修改全局变量. 在这个问题上,
+解决的方案还是只有不断递归的去搜索. 下面列举几种修改全局变量 ``@gv`` 的可能情况:
+
+1.  直接修改: ``store %val, @gv``,
+2.  调用函数修改: ``call @func(@gv); define func(%arg) { store %val, %arg }``
+3.  cast 别名: ``%cst = cast @gv, type; store %val, %cst``
+4.  获取全局结构体成员指针修改: ``%gep = getelementptr @gv, 0, 1; store %val, %gep``
+
+对于以上4种情况, 除了直接查询 ``@gv`` 的所有use之外, 还需要递归的查询别名的所有
+use. 找到 storeinst 则是我们的目标.
+
+更加复杂的情况还有动态全局数组变量. 也就是: ``@gv = {i8 * ptr}; ptr = call
+@malloc(%size)``. 全局变量只储存了一个指针. 这个指针是在动态期间创建的长度未定
+的结构. 虽然全局变量多种多样(如全局字典变量, 全局hash变量, 等等复杂的数据结构.)
+. 但是我们还是认为动态全局数组的这种情况出现的几率远远大于其它的. 在这种情况下,
+我们能够通过上面的递归方式找到赋值数组指针的语句. 如 ``store i8* %ptr,
+getelementptr @gv, 0, 1``. 此时需要下面的算法判断 ``%ptr`` 是一个数组::
+
+   如果是 ConstantArray, ConstantVector. 返回 True
+   如果不是 CallInst, 返回 False
+   如果CallInst的Function是@malloc或者是@calloc, 返回 True
+   其它情况返回 False
+
+然后继续递归的搜索写入 ``%ptr`` 变量的Store语句. 需要注意的是, 如果此时没有搜索
+到. 并不能表示没有储存. 因为会有以下的特殊情况::
+
+   %alias = load getelementptr @gv, 0, 1 // alias for %ptr
+   store %val, %alias
+
+所以还要继续递归的搜索该指针一次, 才能确定的确查找失败.
+
+Q: GVInfo的内存组织
+--------------------
+
+GVInfo使用一个字典来缓存查询到的结果. Key是一个Constant类型. 这里需要注意的是,
+并不仅仅将全局变量GlobalVariable作为Key. 还有它的ConstantExpr, 如GetElementPtr.
+这能够更加详细的区分全局变量结构体的储存. 简单而言::
+
+   @gv_1                 ---> store 1
+   getelementptr @gv2, 0 ---> store 2
+   getelementptr @gv2, 1 ---> store 3
+
+Value类型包括了是否只有一次写入. StoreInst语句, 解析结果链表.
+
+因为GetElementPtr有Instruction和ConstantExpr两种类型. 所以需要在查找的时候, 将
+Instruction转化为ConstantExpr. 转换失败则返回NULL.
 
 工具篇
 =======

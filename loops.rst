@@ -787,3 +787,15 @@ Resolver<SLGResolve> 能够读取SLGProfiling的信息, 并用于分析依赖.
    但是,实际上在修了一个UseOnlyResolve的bug之后. 大部分情况UseOnlyResolve在全局
    变量上都能解析出来, 因此也就不会去用SLGResolve. 导致SLGResolve的发挥的效果比
    我们预想得要小得多得多.
+
+15. GVInfo的使用
+=================
+
+GVInfo是一个AnalysisPass. 所以使用::
+
+   opt -load src/libLLVMPred.so -analyze -GVinfo input.bc 
+
+结果类似于:
+
+. include:: GVinfo.log
+
