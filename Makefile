@@ -1,6 +1,6 @@
 all:cookbook loop
 
-cookbook:cookbook.rst rst2xetex.sty
+cookbook:cookbook.rest rst2xetex.sty
 	rst2xetex --latex-preamble="" --stylesheet=rst2xetex.sty $< > $@.tex
 	xelatex $@.tex
 
