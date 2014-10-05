@@ -4,7 +4,7 @@ cookbook:cookbook.rest rst2xetex.sty
 	rst2xetex --latex-preamble="" --stylesheet=rst2xetex.sty $< > $@.tex
 	xelatex $@.tex
 
-loop:loops.rst rst2xetex.sty
+loop:loops.rest rst2xetex.sty
 	rst2xetex --latex-preamble="" --stylesheet=rst2xetex.sty $< > $@.tex
 	xelatex $@.tex
 

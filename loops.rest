@@ -10,7 +10,7 @@ llvm 循环分析总结
 
 .. contents::
 
-1. 现状
+1 现状
 ========
 
 现在已经可以使用 ``llvm::Loop::getCanonicalInductionVariable`` 函数来获取标准
@@ -23,20 +23,20 @@ llvm 循环分析总结
 叉递归的打印 ``%a`` , ``%b`` 直到遇到访问内存语句。通常访存语句不可精简，并且参
 数都是源代码可寻的，因此完成了我们的目标
 
-2. 问题
+2 问题
 ========
 
 代码种类太多，写的函数不能够很好的工作于许多特例情况，需要继续优化，另外限制条
 件太严格，只能对于标准循环变量进行分析，导致在测试NPB的bt.A的时候大量的分析失败
 。
 
-3. 需要的尝试
+3 需要的尝试
 =============
 
 下一步尝试研究llvm的循环变量标准化函数，测试其工作的范围，是不是总是可用的，为
 什么分析NPB的时候大量的分析失败。同时尝试处理一般的循环变量。
 
-4. 分析日志
+4 分析日志
 ============
 
 分析工作主要围绕 *bt.A.opt3.bc* 和 *cgpop_db.opt3.bc* , 首先opt3表示之前用
@@ -336,7 +336,7 @@ __ cgpop_db.opt3/iounitsget.svg
     [induction] [induction]* 最后再加入了一个判断,如果是castoff之后两个操作数都
     相等的话,则考虑解重叠,还原出真正的induction
 
-5. 结果验证
+5 结果验证
 ==============
 
 运行程序有两种方法::
@@ -366,7 +366,7 @@ __ cgpop_db.opt3/iounitsget.svg
 个变量应该等于步进, *步进* 应该等于归纳变量加上一个数, *结果* 则是icmp 指令的第
 二个参数, 最后的循环数等于结果减去开始. 
 
-6. ValueProfiling
+6 ValueProfiling
 ==================
 
 llvm-loop 能够分析出循环的次数,对于那些不能够分析出来的会在最后说明 couldn't
@@ -519,7 +519,7 @@ BasicBlock在EdgeProfiling中的执行频数. 因为捕获的插桩位置是Loop
 对于突变的数,我们需要首先手工分析一下它,了解为什么会突变,以及一些常见的突变原因
 .然后再想想这里可以做些什么.
 
-7. pretty-print
+7 pretty-print
 =================
 
 pretty-print 是不借助其它信息(如Profiling)直接从源代码静态分析出Value的表达式的
@@ -573,7 +573,7 @@ cgpop的输出则复杂得多,其中有一些如同::
 目标Value开始反向画树状的SSA,一步一步的检查为什么会得出错误的输出. 需要注意括号
 匹配是否正确.
 
-8. MDAResolve
+8 MDAResolve
 ===============
 
 simplify过程是在分析出了cycle之后,尝试将没有解开的Value(那些追溯到Load指令的地
@@ -641,7 +641,7 @@ function: __io_serial_MOD_write_appmd
    **unresolved** : %484 = load i64* %483, align 8, !dbg !1145
 
 
-9. Slash and Shrink
+9 Slash and Shrink
 ======================
 
 SlashShrink总是和小核(minicore)挂钩的, 为了正确的使用SlashShrink, 可以使用如下的命令::
@@ -668,7 +668,7 @@ LibCallFunctionInfo可以从 ``LIBCALL_FILE`` 的环境变量中读取文件, �
 
 MPI的所有函数都是很重要的
 
-10. Print Helper
+10 Print Helper
 =================
 
 LLVMPred 提供了一些非常好用的小工具来帮助调试, 查看程序的信息, 掌握这些工具能帮
@@ -715,7 +715,7 @@ Call
       llvm.memcpy.p0i8.p0i8.i64
       mpi_finalize_
 
-11. DDGraph
+11 DDGraph
 =============
 
 为了方便的查看数据依赖图, 并且观察其中的错误, 特别使用LLVM的GraphWriter接口制作
@@ -736,14 +736,14 @@ __ graph/ddg.svg
 使用 *红色线条* 表示. 隐式依赖就是那些使用UseOnlyResolve或者是MDAResolve找到的
 依赖, 从load指令出发,找出依赖的store指令.
 
-12. DDGraph::expr()
+12 DDGraph::expr()
 ====================
 
 expr()的使用是和pretty_print的完全一样. 关键在于需要在config.h.in中使用宏定义
 ``CYCLE_EXPR_USE_DDG`` 指定是使用expr()还是pretty_print. 然后在原来pretty_print
 生成的表达式的位置, 就会使用expr()来代替pretty_print.
 
-13. SLGlobalProfiling
+13 SLGlobalProfiling
 =======================
 
 SLGlobalProfiling 见llvm-prof的wiki. 它的使用方法是::
@@ -766,7 +766,7 @@ SLGlobalProfiling 见llvm-prof的wiki. 它的使用方法是::
 表明 编号为39的load指令依赖的store指令为 i32 %170. 同时位于
 ``__linear_MOD_initdof`` 函数的 ``"42"`` 号基本块内.
 
-14. 带Profiling的Resolver
+14 带Profiling的Resolver
 ==========================
 
 Resolver<SLGResolve> 能够读取SLGProfiling的信息, 并用于分析依赖. 
@@ -788,7 +788,7 @@ Resolver<SLGResolve> 能够读取SLGProfiling的信息, 并用于分析依赖.
    变量上都能解析出来, 因此也就不会去用SLGResolve. 导致SLGResolve的发挥的效果比
    我们预想得要小得多得多.
 
-15. GVInfo的使用
+15 GVInfo的使用
 =================
 
 GVInfo是一个AnalysisPass. 所以使用::
@@ -798,4 +798,26 @@ GVInfo是一个AnalysisPass. 所以使用::
 结果类似于:
 
 . include:: GVinfo.log
+
+16 Performance Predication
+===========================
+
+PerfPred有两种模式, ``BLOCK_FREQ`` 和 ``EXEC_TIME`` . 分别用于预测基本块执行频
+率和总的执行时间. 前者的目的主要是为了方便实验验证, 对比结果. 如果直接去比较时
+间, 可能由于指令执行时间预测的不精准, 造成的误差无法确定是预测基本块频率部分还
+是指令时间部分. 如果只比较基本块执行频率的话, 我们可以用它和 EdgeProfiling 的结
+果进行对比.
+
+对于两边, 首先是通过预测来获得所有的基本块的执行频率. 然后强制插入到Module中.
+再立刻插入Value Profiling来捕获. 另一边, 直接用EdgeProfiling来插桩.最后两边运行
+出来生成的结果. 左边的Value的值即是预测结果, 右边EdgeProfiling计数器会给出实际
+结果. 两者比较即可得到准确率.
+
+预测插桩的方法是在编译的时候使用 ``cmake .. -DPREF_TYPE=BLOCK_FREQ`` 来选择模式
+, 然后使用::
+
+   opt -load src/libLLVMPred.so -PerfPred -insert-value-profiling input.bc
+
+来完成预测和插桩. 运行出来的结果是ValueProfiling格式的, 需要再转换成
+EdgeProfiling格式方便比较.
 
