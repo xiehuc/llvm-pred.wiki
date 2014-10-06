@@ -49,7 +49,7 @@ llvm 循环分析总结
 
 分析工作需要结合多个文件,首先使用::
 
-   opt -load src/libLLVMPred.so -analyze -loop-cycle input.bc output.bc
+   opt -load src/libLLVMPred.so -analyze -Loop-Trip-Count input.bc output.bc
 
 来产生输出,现阶段代码对于不能分析的循环都会输出 ``cycles: unknow`` .然后对于所
 有不能分析的循环都去分析原因,再一个一个的修复,由此来从特殊到一般.
@@ -341,7 +341,7 @@ __ cgpop_db.opt3/iounitsget.svg
 
 运行程序有两种方法::
 
-   opt -load src/libLLVMPred.so -analyze -loop-cycle bt.A.opt3.bc
+   opt -load src/libLLVMPred.so -analyze -Loop-Trip-Count bt.A.opt3.bc
 
 以后会逐渐的趋向后者,因为那是LLVM的标准做法.获得结果,一个典型的循环分析的输出格式如下::
 
@@ -780,7 +780,8 @@ Resolver<SLGResolve> 能够读取SLGProfiling的信息, 并用于分析依赖.
 
 命令行指定ProfileInfo使用的是::
 
-   opt -load src/libLLVMPred.so -profile-info-file=llvmprof.out -profile-loader -Ddg -loop-cycle-simplify input.bc
+   opt -load <.so> -profile-info-file=llvmprof.out -profile-loader -Ddg \
+    -loop-cycle-simplify <input.bc>
 
 .. note::
 
@@ -816,8 +817,20 @@ PerfPred有两种模式, ``BLOCK_FREQ`` 和 ``EXEC_TIME`` . 分别用于预测�
 预测插桩的方法是在编译的时候使用 ``cmake .. -DPREF_TYPE=BLOCK_FREQ`` 来选择模式
 , 然后使用::
 
-   opt -load src/libLLVMPred.so -PerfPred -insert-value-profiling input.bc
+   opt -load <.so> -PerfPred -insert-value-profiling input.bc
 
 来完成预测和插桩. 运行出来的结果是ValueProfiling格式的, 需要再转换成
-EdgeProfiling格式方便比较.
+EdgeProfiling格式方便比较, 使用下面的命令来进行这个转换::
 
+   opt -load <.so> -profile-info-file=llvmprof.out -profile-loader \
+    -profile-info-write=llvmprof.edge -Value-To-Edge <input.bc>
+
+需要注意, ``input.bc`` 是插桩后的bitcode. 这个转换的原理是, ValueProfiling插入
+的是每个基本块的估计执行次数, 由于是相对于一次函数的估计, 多次运行函数可能会多
+次捕获, 因此需要将所有value求和, 即是基本块预估的所有次数, 相对于一次程序运行,
+即能够和EdgeProfiling的进行比较了. 另外虽然一直是拿EdgeProfiling在说, 但实际二
+进制格式和EdgeProfiling是不同的, 是使用的BlockInfo, EdgeProfiling的对象是 *边*,
+能够从边的信息推导基本块, 但这里再计算边是相当麻烦的. 而BlockInfo的对象直接是基
+本块了, 因此比较合适. 但鉴于EdgeProfiling大家比较熟, 就保留了该命名. 最后需要注
+意的是真正的EdgeProfiling使用的input.bc是插桩前的, 因此这里比较会有些差异,
+Value-To-Edge转换后的多了一些基本块(Loop Preheader), 需要忽略这一部分.
