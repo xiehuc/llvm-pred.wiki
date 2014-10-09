@@ -817,7 +817,7 @@ PerfPred有两种模式, ``BLOCK_FREQ`` 和 ``EXEC_TIME`` . 分别用于预测�
 预测插桩的方法是在编译的时候使用 ``cmake .. -DPREF_TYPE=BLOCK_FREQ`` 来选择模式
 , 然后使用::
 
-   opt -load <.so> -PerfPred -insert-value-profiling input.bc
+   opt -load <.so> -PerfPred -insert-value-profiling input.bc -o output.bc
 
 来完成预测和插桩. 运行出来的结果是ValueProfiling格式的, 需要再转换成
 EdgeProfiling格式方便比较, 使用下面的命令来进行这个转换::
@@ -834,3 +834,26 @@ EdgeProfiling格式方便比较, 使用下面的命令来进行这个转换::
 本块了, 因此比较合适. 但鉴于EdgeProfiling大家比较熟, 就保留了该命名. 最后需要注
 意的是真正的EdgeProfiling使用的input.bc是插桩前的, 因此这里比较会有些差异,
 Value-To-Edge转换后的多了一些基本块(Loop Preheader), 需要忽略这一部分.
+
+提供 ``script/dirpredconv.sh`` 脚本以方便快捷的直接对一个目录的所有profile进行
+转换.
+
+最后, 像操纵普通 edge profiling 一样的, 查看预测的结果, 然后进行对比. 在调试过
+程中需要了解每个block是分类为哪种预测的, 有 静态基本块预测, 静态循环基本块预测,
+识别循环预测为常量, 识别循环预测为变量 四种. 例如 静态循环基本块预测的准确度就
+会低于识别循环的, 如果是发现偏差比较大, 应该想办法识别出这个循环. 如果理论上准
+确度很高的识别循环实际上偏差比较大, 就需要排查代码哪里错了. 查看预测分类的方法
+是::
+
+   opt -load <.so> -analyze -PerfPred input.bc
+
+此时只计算, 不写入, 就会给出每个基本块识别类型::
+
+   No.333	Static Block:	"3.preheader"	6.666667e-01
+   No.285	Static Loop Block:	"30.preheader"	1.998438e+01
+   No.73	Dynamic Loop Constant Trip Count:	"40"	24
+   No.68	Dynamic Loop Instrumented Trip Count	"35"	  %"35.bfreq" = mul \ 
+      i32 %"35.tc", 1, !dbg !240
+
+以上对应4种分类, 两种静态的最后是double型的频率, 识别循环常数是i32类型的频率,
+识别循环变量是一个指令.
