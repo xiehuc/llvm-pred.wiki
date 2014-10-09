@@ -527,7 +527,7 @@ AU中即可.
 所以说能够在Pass间保持缓存.
 
 Q: ResolverSet: 连续依赖分析
----------------------------
+------------------------------
 
 为了能够同时使用复数个分析. 有两种方法. 一种是先用 ``getResolver<T1>()`` 分析一
 遍. 然后把所有unsolved的结果用 ``getResolver<T2>()`` 再分析一遍. 但是这种方法的
@@ -746,6 +746,75 @@ Value类型包括了是否只有一次写入. StoreInst语句, 解析结果链�
 
 因为GetElementPtr有Instruction和ConstantExpr两种类型. 所以需要在查找的时候, 将
 Instruction转化为ConstantExpr. 转换失败则返回NULL.
+
+Q: 静态分支预测基本块频率
+--------------------------
+
+首先要理解LLVM的静态分支技术, 通过论文, LLVM给出了一个BranchProbability的结构体
+来描述分支概率, 它是一个结构体{n,d}, 标志了n/d这样一个分数. 那么为什么不用float
+呢? 这是为了精度, 例如2/3, 在float中会表示成0.6666...7, 实际上是丢了精度的. 如
+果保留 1/3 的结构, 有点符号计算的意味, 实际上是最精确的. 在这之上实现乘法除法问
+题也不大. 翻译成IR的时候就可以直接翻译成::
+
+   %b = mul %a, 1
+   %c = sdiv %b, 3
+
+这样两条指令, 实际上掉精度也只是在结果的小数点上, 是比较好的, 不过需要注意乘法
+部分可能会overflow. 后面会讲怎么防爆处理.
+
+最后了解了BranchProbability的实质之后, LLVM计算的分支概率会保证底一样, 也容易理
+解了. 
+
+之上有BlockFrequency, 用于表示基本块的执行频率. 它只有一个frequency一个数值, 不
+过其实质还是一样的. 它计算出来的基本块频率是相对Entry块的, 在实际使用的时候需要
+除以Entry块的频率. 至于为什么Entry块的频率有时候不为1, 实际上也是保证除法整除的
+思想, 并没有过多的含义. 一个函数的所有基本块都以Entry基本块为低, 所以LLVM会进行
+一个缩放(Scale)以保证所有的frequency都是整数的. BlockFrequency的代码异常复杂,
+以至于看了一遍也不得要领.
+
+最后, 要将LLVM的静态分支预测结合我们分析出来的循环次数, 根据Notebook, 仅仅需要
+将 基本块频率除以所在循环Header的频率再乘以TripCount 即可, 非常简单方便. 即:
+
+$\text{bfreq} N=\frac{N \text{bfreq}_{\text{LLVM}}}{H \text{bfreq}_{\text{LLVM}}}\times \psi$
+
+BlockFreqExpr就是做的这件事情, 使用它会返回提升后的频率(目前的实现还比较分裂).
+我们重载了BlockFrequency的除法来保留精度.
+
+Q: Performance Predication
+---------------------------
+
+PerfPred有两种模式, ``BLOCK_FREQ`` 和 ``EXEC_TIME`` 两种模式, 前者主要是调试用,
+先只考虑基本块频率能够暂时不考虑预测指令执行时间的误差. 预测指令的时候肯定又会
+差一大截.
+
+PrefPred主要目的就是把创建的各个时间求和, 当然加法的overflow问题肯定是会有的.
+但是 BLOCK_FREQ 为了比较各个基本块的频率差距, 是不能够加和的, 而是直接把频率拿
+去做ValueProfiling, 然后再转成EdgeProfiling的拿去和真实运行的去比较.
+
+PrefPred 把所有基本块频率分成 *静态基本块预测*, *静态循环基本块预测*, *识别循环预
+测为常量* , *识别循环预测为变量* 四种. 它会把所有静态预测和识别循环预测常数插入在
+Entry块中, 识别循环预测非常数由于有数据依赖, 无法插入到基本块中. 首先
+LoopTripCount会插入到Loop的Preheader中, 但是这样有一个问题是, 如果分支跳转的时
+候没有经过循环, 那么就无法经过LoopTripCount, 就无法实现对循环的估计. 因此这里需
+要 **提升** , 将LoopTripCount提升到尽量高的地方, 增加访问的几率. 不过硬限制是数
+据依赖, 不可能提升到依赖的数据之前. 
+
+提升的算法见Notebook. 在创建加法指令的时候还需要降档, 因为多了一个SumLhs依赖,
+需要考虑. 详见Notebook好了.
+
+在 BLOCK_FREQ 涉及的技术含量比较少, 主要是创建 freq*LoopTripCount 的乘法指令,
+这里需要处理overflow的问题, 也就是防爆处理. 现在创建指令是用分步乘除法::
+
+   %Ret = mul %TripCount freq.n
+   sdiv %Ret freq.d
+
+防爆处理是检查freq.n 是否大于 ``sqrt(INT32_MAX)`` . 如果是大于的话, 就用double
+运算, 再转回整型. 当然要是%TripCount很大, freq.n很小的话, 就只有呵呵了. 不过这
+样的防爆处理还是能应对大部分小分数的计算了. 为什么选用INT32而不用INT64是为了兼
+容32位的机器. 虽然集群上应该都是64位的, 但可能实验机上有32位的. 反正最后要升级
+到64位的也比较容易. overflow通过升级64位只是指标不治本, 更大的乘法也要进行防爆
+处理. 为什么全部不用double来计算, 只是感觉比较费事. 要创建更多的指令. 大部分小
+分数乘法还是分布乘除法比较好. 另外ValueProfiling只支持INT32.
 
 工具篇
 =======
@@ -1215,6 +1284,8 @@ Q: 如何编译NPB的bitcode?
                 llvm-link $(OBJS) btio.o -o $(PROGRAM).bc
                 llc -filetype=obj $(PROGRAM).bc -o $(PROGRAM).o
                 ${FLINK} ${FLINKFLAGS} -o ${PROGRAM} ${PROGRAM}.o ${FMPI_LIB}
+
+
 定义篇
 =======
 
