@@ -803,40 +803,27 @@ GVInfo是一个AnalysisPass. 所以使用::
 16 Performance Predication
 ===========================
 
-PerfPred有两种模式, ``BLOCK_FREQ`` 和 ``EXEC_TIME`` . 分别用于预测基本块执行频
+PerfPred有两种模式, ``block_freq`` 和 ``exec_time`` . 分别用于预测基本块执行频
 率和总的执行时间. 前者的目的主要是为了方便实验验证, 对比结果. 如果直接去比较时
 间, 可能由于指令执行时间预测的不精准, 造成的误差无法确定是预测基本块频率部分还
 是指令时间部分. 如果只比较基本块执行频率的话, 我们可以用它和 EdgeProfiling 的结
-果进行对比.
+果进行对比. 后者架构太复杂, 并且不容易于其它项目兼容, 考虑废除.
 
 对于两边, 首先是通过预测来获得所有的基本块的执行频率. 然后强制插入到Module中.
-再立刻插入Value Profiling来捕获. 另一边, 直接用EdgeProfiling来插桩.最后两边运行
+再立刻插入PredBlockProfiling来捕获. 另一边, 直接用EdgeProfiling来插桩.最后两边运行
 出来生成的结果. 左边的Value的值即是预测结果, 右边EdgeProfiling计数器会给出实际
 结果. 两者比较即可得到准确率.
 
-预测插桩的方法是在编译的时候使用 ``cmake .. -DPREF_TYPE=BLOCK_FREQ`` 来选择模式
+预测插桩的方法是在编译的时候使用 ``cmake .. -DPREF_TYPE=block_freq`` 来选择模式
 , 然后使用::
 
-   opt -load <.so> -PerfPred -insert-value-profiling input.bc -o output.bc
+   opt -load <.so> -PerfPred -insert-pred-profiling input.bc -o output.bc
 
-来完成预测和插桩. 运行出来的结果是ValueProfiling格式的, 需要再转换成
-EdgeProfiling格式方便比较, 使用下面的命令来进行这个转换::
-
-   opt -load <.so> -profile-info-file=llvmprof.out -profile-loader \
-    -profile-info-write=llvmprof.edge -Value-To-Edge <input.bc>
-
-需要注意, ``input.bc`` 是插桩后的bitcode. 这个转换的原理是, ValueProfiling插入
-的是每个基本块的估计执行次数, 由于是相对于一次函数的估计, 多次运行函数可能会多
-次捕获, 因此需要将所有value求和, 即是基本块预估的所有次数, 相对于一次程序运行,
-即能够和EdgeProfiling的进行比较了. 另外虽然一直是拿EdgeProfiling在说, 但实际二
-进制格式和EdgeProfiling是不同的, 是使用的BlockInfo, EdgeProfiling的对象是 *边*,
-能够从边的信息推导基本块, 但这里再计算边是相当麻烦的. 而BlockInfo的对象直接是基
-本块了, 因此比较合适. 但鉴于EdgeProfiling大家比较熟, 就保留了该命名. 最后需要注
-意的是真正的EdgeProfiling使用的input.bc是插桩前的, 因此这里比较会有些差异,
-Value-To-Edge转换后的多了一些基本块(Loop Preheader), 需要忽略这一部分.
-
-提供 ``script/dirpredconv.sh`` 脚本以方便快捷的直接对一个目录的所有profile进行
-转换.
+来完成预测和插桩. 运行出来的结果是BlockInfo格式的, 需要注意, 查看llvmprof.out的
+时候是使用插桩前的bitcode. 另外虽然一直是拿EdgeProfiling在说, 但实际二进制格式
+和EdgeProfiling是不同的, 是使用的BlockInfo, EdgeProfiling的对象是 *边*,能够从边
+的信息推导基本块, 但这里再计算边是相当麻烦的. 而BlockInfo的对象直接是基
+本块了, 因此比较合适. 
 
 最后, 像操纵普通 edge profiling 一样的, 查看预测的结果, 然后进行对比. 在调试过
 程中需要了解每个block是分类为哪种预测的, 有 静态基本块预测, 静态循环基本块预测,

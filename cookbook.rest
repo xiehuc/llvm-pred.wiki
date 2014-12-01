@@ -783,13 +783,13 @@ BlockFreqExpr就是做的这件事情, 使用它会返回提升后的频率(目�
 Q: Performance Predication
 ---------------------------
 
-PerfPred有两种模式, ``BLOCK_FREQ`` 和 ``EXEC_TIME`` 两种模式, 前者主要是调试用,
-先只考虑基本块频率能够暂时不考虑预测指令执行时间的误差. 预测指令的时候肯定又会
-差一大截.
+PerfPred有两种模式, ``block_freq`` 和 ``exec_time`` 两种模式, 在新的架构中,后者
+会被废弃, 前者先只考虑基本块频率能够暂时不考虑预测指令执行时间的误差. 预测指令
+的时候的误差被交给llvm-prof和TimingSource去优化了.
 
 PrefPred主要目的就是把创建的各个时间求和, 当然加法的overflow问题肯定是会有的.
-但是 BLOCK_FREQ 为了比较各个基本块的频率差距, 是不能够加和的, 而是直接把频率拿
-去做ValueProfiling, 然后再转成EdgeProfiling的拿去和真实运行的去比较.
+但是 block_freq 为了比较各个基本块的频率差距, 是不能够加和的, 而是直接把频率拿
+去做一个特殊的PredBlockProfiling. 具体的可以参见 llvm-prof 的文档.
 
 PrefPred 把所有基本块频率分成 *静态基本块预测*, *静态循环基本块预测*, *识别循环预
 测为常量* , *识别循环预测为变量* 四种. 它会把所有静态预测和识别循环预测常数插入在
@@ -799,11 +799,11 @@ LoopTripCount会插入到Loop的Preheader中, 但是这样有一个问题是, �
 要 **提升** , 将LoopTripCount提升到尽量高的地方, 增加访问的几率. 不过硬限制是数
 据依赖, 不可能提升到依赖的数据之前. 
 
-提升的算法见Notebook. 在创建加法指令的时候还需要降档, 因为多了一个SumLhs依赖,
-需要考虑. 详见Notebook好了.
+提升的算法见Notebook. 如果是 exec_time, 在创建加法指令的时候还需要降档, 因为多
+了一个SumLhs依赖, 需要考虑. block_freq 就简化了许多了.
 
-在 BLOCK_FREQ 涉及的技术含量比较少, 主要是创建 freq*LoopTripCount 的乘法指令,
-这里需要处理overflow的问题, 也就是防爆处理. 现在创建指令是用分步乘除法::
+在 block_freq 涉及的技术含量比较少, 主要是创建 freq*LoopTripCount 的乘法指令,
+这里需要处理overflow的问题, 也就是防爆处理. 现在乘以频率是用分步乘除法::
 
    %Ret = mul %TripCount freq.n
    sdiv %Ret freq.d
@@ -814,7 +814,7 @@ LoopTripCount会插入到Loop的Preheader中, 但是这样有一个问题是, �
 容32位的机器. 虽然集群上应该都是64位的, 但可能实验机上有32位的. 反正最后要升级
 到64位的也比较容易. overflow通过升级64位只是指标不治本, 更大的乘法也要进行防爆
 处理. 为什么全部不用double来计算, 只是感觉比较费事. 要创建更多的指令. 大部分小
-分数乘法还是分布乘除法比较好. 另外ValueProfiling只支持INT32.
+分数乘法还是分布乘除法比较好. 以后有必要的话可以改.
 
 工具篇
 =======
