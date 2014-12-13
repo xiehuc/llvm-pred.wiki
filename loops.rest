@@ -741,7 +741,9 @@ __ graph/ddg.svg
 
 expr()的使用是和pretty_print的完全一样. 关键在于需要在config.h.in中使用宏定义
 ``CYCLE_EXPR_USE_DDG`` 指定是使用expr()还是pretty_print. 然后在原来pretty_print
-生成的表达式的位置, 就会使用expr()来代替pretty_print.
+生成的表达式的位置, 就会使用expr()来代替pretty_print::
+
+	$ opt -load libLLVMPred.so -loop-cycle-simplify -analyze input.bc
 
 13 SLGlobalProfiling
 =======================
