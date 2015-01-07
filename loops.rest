@@ -162,8 +162,9 @@ pretty-print 是不借助其它信息(如Profiling)直接从源代码静态分�
 
 来开启.当然,能力受限,不能够得出精细的结论.实现细节见cookbook. 这里主要讨论日志信息:
 
-.. [#] -loop-cycle是原始的cycle,-loop-cycle-simplify则是pretty-print的结果,但是
-   区别只是打印方式不同而已,在bitcode优化方面没有区别.
+.. [#] -Loop-Trip-Count的analyze只简单打印出找出的循环次数, -Insert-Trip-Count
+   则是打印依赖分析之后的pretty-print的结果,但是也只是打印方式不同而已,在
+   bitcode优化方面没有区别.
 
 
 **手动分析验证方法**
@@ -217,7 +218,7 @@ pretty-print给出的结果为: ``Cycles:*%iglob[0][3][0][2] - *%iglob[0][3][0][
 
 SlashShrink总是和小核(minicore)挂钩的, 为了正确的使用SlashShrink, 可以使用如下的命令::
 
-   SHRINK_LEVEL=1 opt -load src/libLLVMPred.so -loop-cycle-simplify -Shrink 
+   SHRINK_LEVEL=1 opt -load src/libLLVMPred.so -Insert-Trip-Count -Shrink 
 
 例如分析bt.A.opt3的原始bitcode的大小是176.9KB, 经过切削之后只有65.9KB, 原始程序
 执行时间是: real  2m0.041s user	1m58.683s sys	0m0.720s, 小核的执行时间只有:
@@ -225,7 +226,7 @@ real	0m4.282s user	0m4.250s sys	0m0.013s. 可见达到了我们的要求.
 
 在削减cgpop的时候需要标记一些特别的系统函数, 所以使用::
 
-   LIBCALL_FILE=../LibCall.txt opt -load src/libLLVMPred.so -loop-cycle-simplify -Shrink
+   LIBCALL_FILE=../LibCall.txt opt -load src/libLLVMPred.so -Insert-Trip-Count -Shrink
 
 Shrink中借用了LibCallFunctionInfo来标记那些重要的函数, 而我们实现的
 LibCallFunctionInfo可以从 ``LIBCALL_FILE`` 的环境变量中读取文件, 并构造数组. 这
@@ -292,9 +293,9 @@ Call
 为了方便的查看数据依赖图, 并且观察其中的错误, 特别使用LLVM的GraphWriter接口制作
 了DDGraph. 通过它, 能够将找到的循环次数的依赖以图形化的方式表现出来!!非常好用!!::
 
-   opt -load libLLVMPred.so -Ddg -loop-cycle-simplify
+   opt -load libLLVMPred.so -Ddg -Insert-Trip-Count
 
-Ddg只是loop-cycle-simplify循环的一个参数, 使用它能够生成依赖图. 使用dot工具能够
+Ddg只是 ``Insert-Trip-Count`` 循环的一个参数, 使用它能够生成依赖图. 使用dot工具能够
 转化成人工可读的格式::
 
    dot -Tsvg -o test.svg /tmp/***.dot
@@ -310,7 +311,7 @@ expr()的使用是和pretty_print的完全一样. 关键在于需要在config.h.
 ``CYCLE_EXPR_USE_DDG`` 指定是使用expr()还是pretty_print. 然后在原来pretty_print
 生成的表达式的位置, 就会使用expr()来代替pretty_print::
 
-	$ opt -load libLLVMPred.so -loop-cycle-simplify -analyze input.bc
+	$ opt -load libLLVMPred.so -Insert-Trip-Count -analyze input.bc
 
 9 SLGlobalProfiling
 =======================
@@ -350,7 +351,7 @@ Resolver<SLGResolve> 能够读取SLGProfiling的信息, 并用于分析依赖.
 命令行指定ProfileInfo使用的是::
 
    opt -load <.so> -profile-info-file=llvmprof.out -profile-loader -Ddg \
-    -loop-cycle-simplify <input.bc>
+    -Insert-Trip-Count <input.bc>
 
 .. note::
 
