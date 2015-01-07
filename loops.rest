@@ -4,9 +4,9 @@ llvm 循环分析总结
 
 .. :author: xiehuc<xiehuc@gmail.com>
 
-.. .. contents::
+.. contents::
 
-1. Loop Trip Count Analysis Log
+1 Loop Trip Count Analysis Log
 ================================
 
 Status
