@@ -1,0 +1,66 @@
+==============================================
+IR Source Level Debuging with Value Profiling
+==============================================
+
+众所周知, 直接调试IR级别的源代码是非常困难的, 因此我们创造了ValueProfling工具来
+帮助完成这项工作, 下面介绍如何深度的使用ValueProfiling来辅助我们手工的定位由于
+优化过度而出错的地方
+
+ValueProfiling的基本使用
+=========================
+
+在 ``cookbook.rest`` 和 ``loops.rest`` 中已经介绍了, 如何使用ValueProfling:
+
+.. code:: bash
+
+   opt -load src/libLLVMPred.so -Insert-Trip-Count -insert-value-profiling
+
+具体来说, 需要一个Pass来告诉ValueProfling捕获哪些 *感兴趣* 的值,
+Insert-Trip-Count 就是关心所有Loop的循环次数. 这样就完成了插桩了.
+
+ValueProfiling的进阶使用
+=========================
+
+有时候我们可能只关心某些值的内容, 例如跟踪一个数据的变化过程, 确定是哪一步开始
+出现了偏差, 从而好定位到那个地方, 阅读IR找出问题. 这个时候就需要手工插桩了.
+
+首先还是借助前面的命令, 让它给我们 *搭建* 好ValueProfling的框架环境,
+ValueProfling 需要一个 ``@ValueProfCounters = internal global [? x i32]
+zeroinitializer`` 来记录一共有多少条捕获调用 **?** 的地方需要替换成具体的数字.
+然后每个捕获都是类似于 ``call void @llvm_profiling_trap_value(i32 ?, i32 %2,
+i32 0)`` , **?** 的地方是对应的id. 因此也就是说, 如果我们手工插入call的话, 需要
+修改这两个地方保持一致.
+
+下面是一个示例: 我们需要确定NAS的cg程序中sparse函数里面跟踪%rowstr这个变量, 因
+为它在我们使用 ``Reduce`` 优化之后出现了异常, 里面的数据不对. 很明显是变量的初
+始化部分出错了, 因此找到变量的初始化主要在sparse函数中.
+
+首先找到前两条关于 %rowstr 的指令是::
+
+   %9 = getelementptr [0 x i32]* %rowstr, i64 0, i64 %8
+   store i32 0, i32* %9, align 4
+
+明显, store的地方不需要捕获, 捕获了也是0, 也许 %8 有捕获的价值, 但这里就跳过了.
+
+接下来找到::
+
+   %30 = getelementptr [0 x i32]* %rowstr, i64 0, i64 %29
+   %31 = load i32* %30, align 4
+
+明显我们可以捕获 %31, 看看 %rowstr里面的内容, 因此修改成下面的样子::
+
+   %30 = getelementptr [0 x i32]* %rowstr, i64 0, i64 %29
+   %31 = load i32* %30, align 4
+   call @llvm_profiling_trap_value(i32 54, i32 %31, i32 0)
+
+由于自动插入的是id为0-53的捕获, 因此这里trap_value的id保持继续自增就行了.
+
+最后修改完, id变成59了, 因此再回过头来修改计数器和初始化调用::
+
+   @ValueProfCounters = internal global [60 x i32] zeroinitializer
+   %newargc = call i32 @llvm_start_value_profiling(i32 %argc, i8** %argv, i32* \
+      getelementptr inbounds ([60 x i32]* @ValueProfCounters, i64 0, i64 0), i32 \
+      60)
+
+对优化后的IR的修改就完成了, 然后再同样的去修改优化前的IR, 两个都拿去编译运行,
+把跑出来的结果进行对比, 就能够发现rowstr是从哪里开始出现偏差的了.
