@@ -1,0 +1,70 @@
+==============================
+the steps to use predication
+==============================
+
+analyze
+========
+
+1. 查看CallGraph, 确定哪些是输出, 计算部分, 初始化部分::
+
+      opt -load src/libLLVMPred.so -Cg cgpop.O1.bc
+
+2. 运行Reduce优化::
+
+      opt -load src/libLLVMPred.so -PerfPred -insert-pred-profling cgpop.O1.bc -o /tmp/cgpop.1.ll -S
+      opt -inline /tmp/cgpop.1.ll -o /tmp/cgpop.2.ll -S
+      opt -load src/libLLVMPred.so -Reduce /tmp/cgpop.2.ll -o /tmp/cgpop.3.ll -S
+
+3. 从下至上, 检查每个函数里面的MPI调用是否被完全的消除, 可以再次借助Cg工具::
+
+      opt -load src/libLLVMPred.so -Cg /tmp/cgpop.3.ll
+
+   例如以cgpop为例, 查看到下面的一个函数中有 mpi_allreduce 没有删干净::
+
+      ├─ __reductions_MOD_global_sum_scalar_dbl
+      │   └─ mpi_allreduce_
+
+   首先检查Reduce Pass中是否处理的mpi_allreduce, 如果已经处理了, 检查ir文件, 定
+   位到函数, 查看为什么没有被删除. 结果看到是由于 return 指令引用了结果, 所以没
+   删. 再检查所有调用其实都没有用返回值, 那么这里的return就没什么用了, 将 返回
+   值改成 undef 值即可, 然后再运行Reduce, 发现这个mpi函数已经被删干净了.
+
+   又例如看到下面有一个 mpi_isend 没有删干净::
+
+      │   ├─ __mpi2s_gshalo_MOD_mpi2s_gshalo_update_2d_dbl
+      │   │   └─ mpi_isend_
+
+   发现是 Reduce 中的 getAttribute 没有处理 isend, 我们非常高兴, 加入处理代码之
+   后就删除干净了.
+
+   再例如看到下面有一个 mpi_allreduce 没删干净::
+
+      ├─ __mpi2s_gshalo_MOD_mpi2s_gshalo_init
+      │   ├─ __mpi2s_gshalo_MOD_insertintoarray
+      │   ├─ mpi_allreduce_
+
+   查看源代码之后发现是类似这样的语句:
+
+   .. code:: fortran
+
+        sCount=0
+        do i=1,nRecv
+        sCount(rNeigh(i)) = 1
+        enddo
+        call MPI_Allreduce(sCount,sCount2,nprocs,MPI_INTEGER,MPI_SUM,COMM,ierr)
+        nSend=sCount2(my_task)
+
+   这就没办法了, 唯一的方法就是牺牲一些精确度, 见下面.
+
+4. 再次使用Force的Reduce, 之前一些不能删除的MPI函数, 在Force模式中会被强制删除.
+   因此会引入新的误差, 不过如果是这个误差比较小的话, 还是可以接受的::
+
+      opt -load src/libLLVMPred.so -Reduce /tmp/cgpop.3.ll -o /tmp/cgpop.4.ll -S
+
+5. 之后就可以编译运行了::
+
+      clang /tmp/cgpop.4.ll -o /tmp/cgpop.4.o -c
+      gfortran /tmp/cgpop.4.o -o cgpop.4 -lnetcdf -lnetcdff -lprofile_rt
+      MPI_RANK=1 MPI_SIZE=24 ./cgpop.4
+
+   在目录下会生成 llvmprof.out 的文件, 就是预测的结果.
