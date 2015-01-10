@@ -5,6 +5,9 @@ the steps to use predication
 analyze
 ========
 
+本节主要记录一些调试错误的过程, 方便以后的交接人员遇到新问题的时候, 能够从我以
+前的调试过程中受到一些启发, 从而解决问题.
+
 1. 查看CallGraph, 确定哪些是输出, 计算部分, 初始化部分::
 
       opt -load src/libLLVMPred.so -Cg cgpop.O1.bc
@@ -68,3 +71,67 @@ analyze
       MPI_RANK=1 MPI_SIZE=24 ./cgpop.4
 
    在目录下会生成 llvmprof.out 的文件, 就是预测的结果.
+
+6. 如果不幸的出现段错误, 可能是Reduce的时候错误的进行了错误的优化, 例如用gdb工
+   具发现并定位到ir中的一处错误::
+
+      %0 = tail call i32 @__netcdf_MOD_nf90_open([0 x i8]* noalias null, i32*
+      noalias null, i32* noalias null, i32* null, i32* null, i32* null, float*
+      null, i32* null, i32* null, i32 80) #0
+
+   明显这里不应该是null, 造成读取初始化数据文件的时候出现了错误. 最后检查出来是
+   LLVM 的 DeadArgumentElimition Pass删得太猛了
+
+   又例如在cgpop中, 运行 ``MPI_RANK=1 MPI_SIZE=24 ./cgpop.4`` 的时候, 其实只要
+   RANK不等于0, 就会预测结果基本块执行次数会非常的小, 这是因为类似于 cgpop 这种
+   程序, 会在 *主进程* 中完成初始化数据, 然后使用MPI扩散到其它进程. 所以当我们
+   预测其它进程的时候, 无法取得初始化的数据, 就直接退出了. 总之, 对于 cgpop 这
+   种程序, 就只能预测主进程的结果. 这算是一个限制, 可惜知道得太晚了.
+
+   然后, 在运行 ``MPI_RANK=0 MPI_SIZE=24 ./cgpop.4`` 的时候, 出现了段错误了, 这
+   个时候只能用gdb分析汇编了, 因为又不能编译debug符号. 汇编代码如下::
+
+      0x0000000000402241 <+1505>:	mov    -0x330(%rbp),%rdi
+      0x0000000000402248 <+1512>:	add    %rcx,%rdi
+      0x000000000040224b <+1515>:	mov    %r10d,(%rdi) <=
+      0x000000000040224e <+1518>:	mov    %rax,%rcx
+      0x0000000000402251 <+1521>:	add    $0x1,%rcx
+
+   用 gdb 查看 ``%rdi`` 寄存器, 发现为 ``0x0``, 也就是说, 这里是向一个空地址进
+   行store. 自然的是非法的. 下面就是如何定位这段汇编到ir的位置了. 首先可以看到
+   这个函数是 ``__io_serial_MOD_read_appmd``, 然后这个指令是一个 StoreInst, 前
+   面是一个加法, 再前面是一个 LoadInst, 肯定不是全局变量的读取, 因为用到了栈了.
+
+   简单看一下就只能得到这些基本的印象了, 具体定位的话需要利用汇编代码, ``clang
+   -S /tmp/cgpop.4.ll -o /tmp/cgpop.4.s`` 然后定位到函数上, 接下来, 定位代码位
+   置的话, 可以利用特殊函数标记法, 向上查看, 有一个调用
+   ``__netcdf_MOD_nf90_get_var_1d_fourbyteint`` 的特殊函数, 然后汇编从下找, 能
+   够很快的找到代码出处::
+
+	  movq	-816(%rbp), %rdi        # 8-byte Reload
+	  addq	%rcx, %rdi
+	  movl	%r10d, (%rdi)
+	  movq	%rax, %rcx
+	  addq	$1, %rcx
+
+   并且通过注释, 我们知道这个是 ``%37`` 号基本块, 对应的ir为::
+
+      %60 = getelementptr inbounds i32* %54, i64 %59
+      %61 = load i32* %60, align 4, !tbaa !12
+      %62 = getelementptr inbounds %struct.appmd_t* %55, i64 %58, i32 0
+      store i32 %61, i32* %62, align 8, !tbaa !12
+      %63 = add nsw i64 %56, 1
+
+   阅读代码后发现, 这实际上是向一个结构体数组写入, fortran 先创建一个临时数组,
+   然后用nf系列函数初始化好值, 再用一个循环, 写入 blocks 结构体数组,
+   getelementptr 表明是像第0号元素写入, 阅读源码之后了解即为 blocks(:)%block_id
+
+   之后再了解到, 是有一个malloc被错误的删除了, 阅读Reduce的log知道是302行出现的
+   错误, 利用下面的代码暂时开启输出DDG的功能::
+
+      Dbg_EnablePrintGraph = true;
+      flag = noused(SI->getOperandUse(1))
+      Dbg_EnablePrintGraph = false;
+      flag = flag && noused_param(Arg);
+
+   最后排查出来是 noused 函数gep部分处理有误.
