@@ -135,3 +135,52 @@ analyze
       flag = flag && noused_param(Arg);
 
    最后排查出来是 noused 函数gep部分处理有误.
+
+7. 有时候也会出来其它的一些问题, 例如 double free 问题, 这个时候, 使用我们的大
+   杀器 valgrind, 相比gdb能获得更多的一些信息. 例如下面的一个 double free::
+
+      *** Error in `./cgpop.4': double free or corruption (fasttop): 0x0000000007be2600 ***
+      
+      Program received signal SIGABRT: Process abort signal.
+      
+      Backtrace for this error:
+      #0  0x7FA563A117D7
+      #1  0x7FA563A11DDE
+      #2  0x7FA563666C2F
+      #3  0x7FA563666BB9
+      #4  0x7FA563669FC7
+      #5  0x7FA5636A3E13
+      #6  0x7FA5636B00ED
+      #7  0x411769 in __mpi2s_gshalo_MOD_mpi2s_gshalo_init
+      #8  0x40F6AB in __linear_MOD_initdof
+      #9  0x41728F in __solvers_MOD_init_solvers
+
+   从上面的信息中, 只能看出来是和 mpi2s_gshalo_init 相关. 使用 valgrind 之后可
+   以了解到更加详细的信息::
+
+      ==28125== Invalid free() / delete / delete[] / realloc()
+      ==28125==    at 0x743CDEC: free (in /usr/lib/valgrind/vgpreload_memcheck-amd64-linux.so)
+      ==28125==    by 0x411769: __mpi2s_gshalo_MOD_mpi2s_gshalo_init (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==    by 0x40F6AB: __linear_MOD_initdof (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==    by 0x41728F: __solvers_MOD_init_solvers (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==    by 0x40C567: main (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==  Address 0xdd17810 is 0 bytes inside a block of size 96 free'd
+      ==28125==    at 0x743CDEC: free (in /usr/lib/valgrind/vgpreload_memcheck-amd64-linux.so)
+      ==28125==    by 0x41175D: __mpi2s_gshalo_MOD_mpi2s_gshalo_init (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==    by 0x40F6AB: __linear_MOD_initdof (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==    by 0x41728F: __solvers_MOD_init_solvers (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==    by 0x40C567: main (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+
+   不过valgrind中只能看到是同一个函数中引起的double free问题, 实际上要确定是具
+   体的位置, 还是得借助gdb. 很快, 我们锁定到ir出问题的两行::
+      
+      store i32 %133, i32* %nsend, align 4, !tbaa !102
+      call void @free(i8* %30) #0
+      call void @free(i8* %30) #0
+      %134 = load i32* %nrecv, align 4, !tbaa !102
+
+   真是很明显啊.
+
+   定位出来是由于 Force Reduce 中的 mpi_allreduce 直接将recvbuf 替换成了
+   sendbuf, 因此 free recvbuf 和 free sendbuf 就成了两个相同的free了. 解决方法
+   是将 sendbuf 的 free强制删除, 虽然这个有些拆东墙补西墙的感觉.
