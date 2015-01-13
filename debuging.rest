@@ -24,12 +24,27 @@ ValueProfiling的进阶使用
 有时候我们可能只关心某些值的内容, 例如跟踪一个数据的变化过程, 确定是哪一步开始
 出现了偏差, 从而好定位到那个地方, 阅读IR找出问题. 这个时候就需要手工插桩了.
 
-首先还是借助前面的命令, 让它给我们 *搭建* 好ValueProfling的框架环境,
-ValueProfling 需要一个 ``@ValueProfCounters = internal global [? x i32]
-zeroinitializer`` 来记录一共有多少条捕获调用 **?** 的地方需要替换成具体的数字.
-然后每个捕获都是类似于 ``call void @llvm_profiling_trap_value(i32 ?, i32 %2,
-i32 0)`` , **?** 的地方是对应的id. 因此也就是说, 如果我们手工插入call的话, 需要
-修改这两个地方保持一致.
+ValueProfiling 的准备有两种方法:
+
+1. 
+
+  借助前面的命令, 让它给我们 *搭建* 好ValueProfling的框架环境, ValueProfling 需要
+  一个 ``@ValueProfCounters = internal global [? x i32] zeroinitializer`` 来记录
+  一共有多少条捕获调用 **?** 的地方需要替换成具体的数字.然后每个捕获都是类似于
+  ``call void @llvm_profiling_trap_value(i32 ?, i32 %2, i32 0)`` , **?** 的地方是
+  对应的id. 因此也就是说, 如果我们手工插入call的话, 需要修改这两个地方保持一致.
+
+2. 
+
+  完全手动插桩, 直接在需要捕获的地方手写 ``call void
+  @llvm_profiling_trap_value(i32 0, i32 %2, i32 0)`` , id 从 0 开始增加, 然后随便
+  某个地方写入 ``declare void @llvm_profiling_trap_value(i32, i32, i32)``. 对ir修
+  改完成之后使用 ``opt -insert-value-profling`` 由于没有一个Pass指定捕获哪些变量,
+  会在整个module中搜寻那些我们手写的 trap_value 函数, 并自动补充其它缺失的部分.
+
+  由于这个时候混合了两种桩, Perf 和 Value, Perf 要求使用插桩前的 bitcode, 这个
+  时候就看不到Value的结果. Value 要求使用插桩后的 bitcode, 这个时候 Perf 的信息
+  就是错误的. 需要特别注意.
 
 下面是一个示例: 我们需要确定NAS的cg程序中sparse函数里面跟踪%rowstr这个变量, 因
 为它在我们使用 ``Reduce`` 优化之后出现了异常, 里面的数据不对. 很明显是变量的初
@@ -51,7 +66,7 @@ i32 0)`` , **?** 的地方是对应的id. 因此也就是说, 如果我们手工
 
    %30 = getelementptr [0 x i32]* %rowstr, i64 0, i64 %29
    %31 = load i32* %30, align 4
-   call @llvm_profiling_trap_value(i32 54, i32 %31, i32 0)
+   call void @llvm_profiling_trap_value(i32 54, i32 %31, i32 0)
 
 由于自动插入的是id为0-53的捕获, 因此这里trap_value的id保持继续自增就行了.
 
