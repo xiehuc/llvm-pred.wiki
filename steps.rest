@@ -184,3 +184,32 @@ analyze
    定位出来是由于 Force Reduce 中的 mpi_allreduce 直接将recvbuf 替换成了
    sendbuf, 因此 free recvbuf 和 free sendbuf 就成了两个相同的free了. 解决方法
    是将 sendbuf 的 free强制删除, 虽然这个有些拆东墙补西墙的感觉.
+
+8. 如果运气比较好, 上面的Reduce也过去了, 也正常运行没有段错误了, 但是还可能会遇
+   到溢出的问题, 例如用 llvm-prof 查看 cgpop.1 (只进行了 PerfPred 过程, 检查第
+   一步是否是正确的插桩的), 可以看到::
+
+      ##      %% 	Frequency
+       1. 19.3163% 4294967295/2.2235e+10	__solvers_MOD_esolver() - 3
+       2. 19.3163% 4294967295/2.2235e+10	__simple_domain_MOD_create_local_block_ids() - 3
+       3. 19.3163% 4294967295/2.2235e+10	__timers_MOD_get_timer() - vector.body88
+       4. 19.3163% 4294965757/2.2235e+10	__mpi2s_gshalo_MOD_mpi2s_gshalo_init() - 10.i98
+       5. 6.74832% 1500487259/2.2235e+10	__linear_MOD_formhalodofck() - 6.i3
+       6. 6.51825% 1449332221/2.2235e+10	__linear_MOD_formhalodofck() - 8.i6
+
+   明显, 前4个都溢出了, 这在第一阶段似乎是难以理解的, 因为第一阶段没有进行任何
+   Reduce, 理应和原来的行为保持一致. 因此再查看下Edge的结果::
+
+      ##      %% 	Frequency
+       1. 21.4584% 694632755/3.23711e+09	__linear_MOD_formhalodofck() - 6.i3
+       2. 21.4582% 694626898/3.23711e+09	__linear_MOD_formhalodofck() - 8.i6
+       3. 8.93842% 289346526/3.23711e+09	__matrix_mod_MOD_matvec() - 4
+       4. 7.53339% 243864438/3.23711e+09	__mpi2s_gshalo_MOD_mpi2s_gshalo_init() - 14.i101
+       5. 7.53335% 243862899/3.23711e+09	__mpi2s_gshalo_MOD_mpi2s_gshalo_init() - 22.i111
+       6. 7.53335% 243862899/3.23711e+09	__mpi2s_gshalo_MOD_mpi2s_gshalo_init() - 20.i108
+       7. 7.53335% 243862899/3.23711e+09	__mpi2s_gshalo_MOD_mpi2s_gshalo_init() - 17.i104
+
+   除去溢出的那些不谈, 光是对 6.i3 基本块的预测结果就超出了1倍, 简直是不可接受
+   的. 而 ``esolver() - 3`` 应该是 0, ``create_local_block_ids() - 3`` 也是 0.
+   最后排查出来是由于 promote 操作导致在分支的时候, 将本不该进入循环所在分支的
+   情况也统计进去了. 具体的分析参见相关 notebook.
