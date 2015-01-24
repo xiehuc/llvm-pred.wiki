@@ -1,0 +1,42 @@
+====================
+lmbench description
+====================
+
+`lmbench`_ 测试参数众多. 运行测试不难, 关键是如何理解, 如何使用其测试结果.
+
+.. _lmbench: http://sourceforge.net/projects/lmbench/
+
+
+在运行 ``make results`` 之后, 经过长时间的测试, 可以在 ``results`` 文件夹看到结果.
+
+阅读Makefile, 了解, 它首先执行 ``script/config-run`` 脚本, 设置各个测试参数. 然
+后再执行 ``script/lmbench`` 脚本来运行具体的测试程序.
+
+测试cpu指令时间的程式为 ``bin/lat_ops`` lat不知道什么意思, 但是还有一个
+``bin/par_ops`` 的程式是指令并行的时间的. 该测试结果比较好理解::
+
+   integer bit: 0.52 nanoseconds
+   integer add: 0.48 nanoseconds
+   integer mul: 1.93 nanoseconds
+   integer div: 18.25 nanoseconds
+   integer mod: 11.96 nanoseconds
+   int64 bit: 0.50 nanoseconds
+   uint64 add: 0.48 nanoseconds
+   int64 mul: 4.34 nanoseconds
+   int64 div: 30.68 nanoseconds
+   int64 mod: 36.46 nanoseconds
+   float add: 2.39 nanoseconds
+   float mul: 3.13 nanoseconds
+   float div: 11.54 nanoseconds
+   double add: 2.39 nanoseconds
+   double mul: 2.40 nanoseconds
+   double div: 13.08 nanoseconds
+
+测试单机的 socket 通信时间(单机内部网络通信)的程式为 ``bin/bw_unix`` 和
+``bin/lat_unix``. 分别输出如下::
+
+   AF_UNIX sock stream bandwidth: 1061.21 MB/sec
+
+   AF_UNIX sock stream latency: 13.6871 microseconds
+
+啥意思? 暂时还不知道.
