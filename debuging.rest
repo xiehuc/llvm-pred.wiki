@@ -1,13 +1,72 @@
-==============================================
-IR Source Level Debuging with Value Profiling
-==============================================
+===================================
+IR Source Level Advanced Debuging
+===================================
+
+quick-make.sh 脚本
+====================
+
+gdb 高级使用
+==============
+
+在熟悉了gdb的高级使用之后, 就基本上不再需要下面的 ValueProfiling了.
+
+cgpop 日志
+===========
+
+一些无法消除的函数见下:
+
+__mpi2s_gshalo_MOD_mpi2s_gshalo_init
+-------------------------------------
+
+#.  call void bitcast (void (...)* @mpi_allreduce_ to void (i8*, i8*, i32*,
+    i32*, i32*, i32*, i32*)*)(i8* %39, i8* %58, i32*
+    @__mpi2s_gshalo_MOD_nprocs, i32* @121, i32* @122, i32* noalias %comm, i32*
+    %ierr) #1 in block:"139"
+
+.. code:: fortran
+
+   sCount=0
+   do i=1,nRecv
+      sCount(rNeigh(i)) = 1
+   enddo
+   call MPI_Allreduce(sCount,sCount2,nprocs,MPI_INTEGER,MPI_SUM,COMM,ierr)
+
+   nSend=sCount2(my_task)
+
+由源代码来看, 是无法消除的, 因为后面的循环次数依赖 ``sCount2`` .
+
+#.  call void bitcast (void (...)* @mpi_irecv_ to void (i32*, i32*, i32*, i32*,
+    i32*, i32*, i32*, i32*)*)(i32* %550, i32* %len, i32* @128, i32* %src, i32*
+    %tag, i32* noalias %comm, i32* %547, i32* %ierr) #1 in block:"479"
+
+.. code:: fortran 
+
+   do i=1,nSend
+      len = SendCnt(i)
+      iptr = ptrSend(i)
+      src  = sNeigh(i)
+      call MPI_Irecv(rtmpBuf(iptr),len,MPI_INTEGER,src, &
+          tag, COMM,Srequest(i),ierr)
+   enddo
+
+   do i=1,lenSendBuffer
+      ig = rtmpBuf(i)
+      call LinearOrderedFind(LinearGdof(1:nActive),ig,found,idx)
+      halo2send(i) = idx
+   enddo
+
+由代码看来, 该函数也无法消除. 其参数 ``rtmpBuf`` 会赋值给 ``ig``, 而该赋值语句
+之后会传递给 ``LinearOrderedFind`` 函数.
+
+在编译完成后, 为了检查是否是异常退出, 可以用gdb 捕获
+``__exit_mod_MOD_exit_pop`` 函数.
+
+ValueProfiling的基本使用
+=========================
 
 众所周知, 直接调试IR级别的源代码是非常困难的, 因此我们创造了ValueProfling工具来
 帮助完成这项工作, 下面介绍如何深度的使用ValueProfiling来辅助我们手工的定位由于
 优化过度而出错的地方
-
-ValueProfiling的基本使用
-=========================
 
 在 ``cookbook.rest`` 和 ``loops.rest`` 中已经介绍了, 如何使用ValueProfling:
 

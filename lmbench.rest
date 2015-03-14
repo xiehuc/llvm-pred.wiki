@@ -39,4 +39,5 @@ lmbench description
 
    AF_UNIX sock stream latency: 13.6871 microseconds
 
-啥意思? 暂时还不知道.
+啥意思? 暂时还不知道. 选择该参数的理由是肤浅没什么道理的, 单就是看名字觉得可能
+相关. 也不排除以后换一个参数的可能.
