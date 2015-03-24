@@ -1,0 +1,13 @@
+======
+Build
+======
+
+Build on Linux
+===============
+
+Build on taub
+===============
+
+see `llvm-prof::Build on taub`__
+
+__ https://github.com/xiehuc/llvm-prof/wiki/build#build-on-taub
