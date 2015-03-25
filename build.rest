@@ -42,6 +42,8 @@ before, you need some prepare steps.
    +---------------------------------+-------------------------------------------------------------+
    | libstdc++48-devel-4.8.2-...rpm  | provide libstdc++ static library and c++11 header files     |
    +---------------------------------+-------------------------------------------------------------+
+   | libquadmath-4.8.2-...rpm        | needed when build netcdf-fortran                            |
+   +---------------------------------+-------------------------------------------------------------+
 
 3. build dragonegg
 
@@ -91,5 +93,19 @@ after these steps, you can clone a cgpop fork in our github account.
 
 2. build cgpop dependencies
 
-   first do ``ln -s gfortran48 gfortran`` in home directory, because mpif90
-   lookup for gfortran.
+   .. first do ``ln -s gfortran48 gfortran`` in home directory, because mpif90
+   .. lookup for gfortran.
+
+   then do ``ln -s libquadmath.so.0 libquadmath.so`` in home lib64 directory,
+   to let it can be find by ld.
+
+   .. code:: bash
+
+      CC=gcc48 FC=gfortran48 ./configure --prefix=$HOME/usr
+
+      CC=gcc48 ./configure --prefix=$HOME/usr
+
+   then delete libnetcdff.a libnetcdff.so from $HOME/usr/lib directory, let
+   gfortran find system library. because we only need netcdf header file
+   associate with gfortran48. library file is unnecessary.
+
