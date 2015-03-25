@@ -5,35 +5,11 @@ the steps to use predication
 location
 ============
 
-首先是如何发现错误，常见的错误包括
-
-1. 没有清理完MPI函数造成无法编译
-2. 不恰当删除造成段错误
-3. 过度删除造成运行数据偏差大
 
 下面就如何发现并快速定位这三个错误简述：
 
 *  对于1:
 
-在编译完成之后通常会出现下面的错误提示::
-
-   /tmp/cg.A.4.O1.2.o：在函数‘MAIN__’中：
-   /tmp/cg.A.4.O1.2.ll:(.text+0x3b01)：对‘mpi_irecv_’未定义的引用
-   collect2: 错误：ld 返回 1
-
-说明mpi_irecv_函数没有正确的处理. 如果是使用新版本的Reduce.cpp, 那么在开启DEBUG
-模式后会出现详细的输出信息, 不仅仅包括删除的指令, 还包括没有删除的指令和原因.
-仔细寻找可以找到如下的说明::
-
-   call void bitcast (void (...)* @mpi_irecv_ to void ([2 x double]*, i32*,
-      i32*, i32*, i32*, i32*, i32*, i32*)*)([2 x double]* %norm_temp2, i32*
-      @41, i32* getelementptr inbounds (%7* @mpistuff_, i64 0, i32 3), i32*
-      %67, i32* %i, i32* @42, i32* %request, i32* %ierr) #2 
-      couldn't removed because: 
-   found visit :   %111 = load double* %89, align 8
-
-说明 %111 阻碍了该函数的删除, 下一步则是首先如何删除 %111, 从而就能自动清除
-``mpi_irecv_`` 函数了.
 
 analyze
 ========

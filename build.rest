@@ -11,3 +11,85 @@ Build on taub
 see `llvm-prof::Build on taub`__
 
 __ https://github.com/xiehuc/llvm-prof/wiki/build#build-on-taub
+
+Build experiment
+==================
+
+Build instrument cgpop
+------------------------
+
+we modify cgpop's build script to support llvm-pred. and provided it on github.
+
+before, you need some prepare steps.
+
+1. install llvm static library package
+
+   in `Build on taub`_ make sure you also install llvm-static-3.5.0.*.rpm ,
+   because dragonegg needs a static library link.
+
+2. install gcc48 package
+
+   also in `Build on taub`_ make sure you install following packages:
+   
+   +---------------------------------+-------------------------------------------------------------+
+   | gcc48-4.8.2-...rpm              | provide gcc48 exe                                           |
+   +---------------------------------+-------------------------------------------------------------+
+   | gcc48-c++-4.8.2-...rpm          | provide g++48 exe                                           |
+   +---------------------------------+-------------------------------------------------------------+
+   | gcc48-plugin-devel-4.8.2-...rpm | provide plugin development file, wchich needed by dragonegg |
+   +---------------------------------+-------------------------------------------------------------+
+   | gcc48-gfortran-4.8.2-...rpm     | provide gfortran exe, needed by cgpop compile               |
+   +---------------------------------+-------------------------------------------------------------+
+   | libstdc++48-devel-4.8.2-...rpm  | provide libstdc++ static library and c++11 header files     |
+   +---------------------------------+-------------------------------------------------------------+
+
+3. build dragonegg
+
+   since most distributions didn't contail dragonegg package, you need compile
+   it by self. download `dragonegg-3.5`_, and uncompress it, run:
+
+   .. code:: bash
+
+      GCC=gcc48 CXX=g++48 make VERBOSE=1
+      rm dragonegg.so
+      GCC=gcc48 CXX=g++48 make VERBOSE=1 LDFLAGS="-static-libgcc -static-libstdc++"
+
+   to use with above gcc48. when link, dragonegg use g++48. we should link
+   static gcc and stdc++ libraries. because gcc48 package provide shared
+   library just link to /lib64/lib*.so.
+
+   after this, you would get a dragonegg.so file.
+
+   don't forget add a DRAGONEGG environment into your .bashrc file like::
+
+      export DRAGONEGG=$HOME/project/dragonegg-3.5.0/dragonegg.so
+
+   .. _dragonegg-3.5: http://llvm.org/releases/3.5.0/dragonegg-3.5.0.src.tar.xz
+
+after these steps, you can clone a cgpop fork in our github account.
+
+1. clone fork cgpop
+
+   .. code:: bash
+
+      git clone https://github.com/wzzhang-HIT/cgpop.git
+
+   and following README guides to compile it.
+
+   in master branch, the ARCHDIR=llvm is what we modified, to compile with
+   llvm-prof's **EdgeProfiling**
+
+   but here we need compile with our llvm-pred's **PredBlockProfiling**, so you
+   need change to llvm-pred branch.
+
+   .. code:: bash 
+
+      git checkout -b llvm-pred origin/llvm-pred
+
+   in this branch, ARCHDIR=llvm would compile **PredBlockProfiling** instead of
+   **EdgeProfiling**
+
+2. build cgpop dependencies
+
+   first do ``ln -s gfortran48 gfortran`` in home directory, because mpif90
+   lookup for gfortran.
