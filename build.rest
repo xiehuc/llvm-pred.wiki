@@ -70,13 +70,44 @@ before, you need some prepare steps.
 
 after these steps, you can clone a cgpop fork in our github account.
 
-1. clone fork cgpop
+1. build cgpop dependencies
+
+   .. first do ``ln -s gfortran48 gfortran`` in home directory, because mpif90
+   .. lookup for gfortran.
+
+   according to this wiki_ to build dependencies.
+
+   then as for gcc48 do ``ln -s libquadmath.so.0 libquadmath.so`` in home lib64
+   directory, to let it can be find by ld.
+
+   when build, should add some prefix to let build system find our gcc48:
+
+   .. code:: bash
+
+      CC=gcc48 FC=gfortran48 ./configure --prefix=$HOME/usr # when build netcdf-fortran
+
+   .. warning::
+
+      you didn't need build all dependencies, because taub have already
+      installed netcdf and netcdf-fortran.  the problem is, we need build
+      dragonegg, it depends gcc plugin header files. but we couldn't add one
+      for system's gcc. so we install custom gcc with header files. then
+      netcdf-fortran header would incompable with new gfortran. we should build
+      netcdf-fortran. but only header files is what we need.
+      
+      so you should **delete** libnetcdff.a libnetcdff.so from $HOME/usr/lib
+      directory.  let gfortran find system library. because we only need netcdf
+      header file associate with gfortran48. library file is unnecessary.
+
+   .. _wiki: https://github.com/wzzhang-HIT/cgpop/wiki/build#build-denpendencies
+
+2. clone fork cgpop
 
    .. code:: bash
 
       git clone https://github.com/wzzhang-HIT/cgpop.git
 
-   and following README guides to compile it.
+   and following README guides and to compile it.
 
    in master branch, the ARCHDIR=llvm is what we modified, to compile with
    llvm-prof's **EdgeProfiling**
@@ -91,21 +122,4 @@ after these steps, you can clone a cgpop fork in our github account.
    in this branch, ARCHDIR=llvm would compile **PredBlockProfiling** instead of
    **EdgeProfiling**
 
-2. build cgpop dependencies
-
-   .. first do ``ln -s gfortran48 gfortran`` in home directory, because mpif90
-   .. lookup for gfortran.
-
-   then do ``ln -s libquadmath.so.0 libquadmath.so`` in home lib64 directory,
-   to let it can be find by ld.
-
-   .. code:: bash
-
-      CC=gcc48 FC=gfortran48 ./configure --prefix=$HOME/usr
-
-      CC=gcc48 ./configure --prefix=$HOME/usr
-
-   then delete libnetcdff.a libnetcdff.so from $HOME/usr/lib directory, let
-   gfortran find system library. because we only need netcdf header file
-   associate with gfortran48. library file is unnecessary.
 
