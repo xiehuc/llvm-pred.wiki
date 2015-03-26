@@ -34,18 +34,224 @@ couldn't compile
 说明 %111 阻碍了该函数的删除, 下一步则是首先如何删除 %111, 从而就能自动清除
 ``mpi_irecv_`` 函数了.
 
+1. 查看CallGraph, 确定哪些是输出, 计算部分, 初始化部分::
+
+      opt -load src/libLLVMPred.so -Cg cgpop.O1.bc
+
+2. 运行Reduce优化::
+
+      opt -load src/libLLVMPred.so -PerfPred -insert-pred-profling cgpop.O1.bc -o /tmp/cgpop.1.ll -S
+      opt -inline /tmp/cgpop.1.ll -o /tmp/cgpop.2.ll -S # 可选操作
+      opt -load src/libLLVMPred.so -Reduce /tmp/cgpop.2.ll -o /tmp/cgpop.3.ll -S
+
+3. 从下至上, 检查每个函数里面的MPI调用是否被完全的消除, 可以再次借助Cg工具::
+
+      opt -load src/libLLVMPred.so -Cg /tmp/cgpop.3.ll
+
+   例如以cgpop为例, 查看到下面的一个函数中有 mpi_allreduce 没有删干净::
+
+      ├─ __reductions_MOD_global_sum_scalar_dbl
+      │   └─ mpi_allreduce_
+
+   首先检查Reduce Pass中是否处理的mpi_allreduce, 如果已经处理了, 检查ir文件, 定
+   位到函数, 查看为什么没有被删除. 结果看到是由于 return 指令引用了结果, 所以没
+   删. 再检查所有调用其实都没有用返回值, 那么这里的return就没什么用了, 将 返回
+   值改成 undef 值即可, 然后再运行Reduce, 发现这个mpi函数已经被删干净了.
+
+   又例如看到下面有一个 mpi_isend 没有删干净::
+
+      │   ├─ __mpi2s_gshalo_MOD_mpi2s_gshalo_update_2d_dbl
+      │   │   └─ mpi_isend_
+
+   发现是 Reduce 中的 getAttribute 没有处理 isend, 我们非常高兴, 加入处理代码之
+   后就删除干净了.
+
+   再例如看到下面有一个 mpi_allreduce 没删干净::
+
+      ├─ __mpi2s_gshalo_MOD_mpi2s_gshalo_init
+      │   ├─ __mpi2s_gshalo_MOD_insertintoarray
+      │   ├─ mpi_allreduce_
+
+   再仔细深入发现该调用无法被删除，详见 `cgpop log`_ 。对于这些无法删除的调用只
+   能牺牲一些精确度, 进行强制删除.
+
+4. 再次使用Force的Reduce, 之前一些不能删除的MPI函数, 在Force模式中会被强制删除.
+   因此会引入新的误差, 不过如果是这个误差比较小的话, 还是可以接受的::
+
+      opt -load src/libLLVMPred.so -Reduce /tmp/cgpop.3.ll -o /tmp/cgpop.4.ll -S
+
+5. 之后就可以编译运行了::
+
+      clang /tmp/cgpop.4.ll -o /tmp/cgpop.4.o -c
+      gfortran /tmp/cgpop.4.o -o cgpop.4 -lnetcdf -lnetcdff -lprofile_rt
+      MPI_RANK=1 MPI_SIZE=24 ./cgpop.4
+
+   在目录下会生成 llvmprof.out 的文件, 就是预测的结果.
+
+
 couldn't run
 ==============
 
+6. 如果不幸的出现段错误, 可能是Reduce的时候错误的进行了错误的优化, 例如用gdb工
+   具发现并定位到ir中的一处错误::
+
+      %0 = tail call i32 @__netcdf_MOD_nf90_open([0 x i8]* noalias null, i32*
+      noalias null, i32* noalias null, i32* null, i32* null, i32* null, float*
+      null, i32* null, i32* null, i32 80) #0
+
+   明显这里不应该是null, 造成读取初始化数据文件的时候出现了错误. 最后检查出来是
+   LLVM 的 DeadArgumentElimition Pass删得太猛了
+
+   又例如在cgpop中, 运行 ``MPI_RANK=1 MPI_SIZE=24 ./cgpop.4`` 的时候, 其实只要
+   RANK不等于0, 就会预测结果基本块执行次数会非常的小, 这是因为类似于 cgpop 这种
+   程序, 会在 *主进程* 中完成初始化数据, 然后使用MPI扩散到其它进程. 所以当我们
+   预测其它进程的时候, 无法取得初始化的数据, 就直接退出了. 总之, 对于 cgpop 这
+   种程序, 就只能预测主进程的结果. 这算是一个限制, 可惜知道得太晚了.
+
+   然后, 在运行 ``MPI_RANK=0 MPI_SIZE=24 ./cgpop.4`` 的时候, 出现了段错误了, 这
+   个时候只能用gdb分析汇编了, 因为又不能编译debug符号. 汇编代码如下::
+
+      0x0000000000402241 <+1505>:	mov    -0x330(%rbp),%rdi
+      0x0000000000402248 <+1512>:	add    %rcx,%rdi
+      0x000000000040224b <+1515>:	mov    %r10d,(%rdi) <=
+      0x000000000040224e <+1518>:	mov    %rax,%rcx
+      0x0000000000402251 <+1521>:	add    $0x1,%rcx
+
+   用 gdb 查看 ``%rdi`` 寄存器, 发现为 ``0x0``, 也就是说, 这里是向一个空地址进
+   行store. 自然的是非法的. 下面就是如何定位这段汇编到ir的位置了. 首先可以看到
+   这个函数是 ``__io_serial_MOD_read_appmd``, 然后这个指令是一个 StoreInst, 前
+   面是一个加法, 再前面是一个 LoadInst, 肯定不是全局变量的读取, 因为用到了栈了.
+
+   简单看一下就只能得到这些基本的印象了, 具体定位的话需要利用汇编代码, ``clang
+   -S /tmp/cgpop.4.ll -o /tmp/cgpop.4.s`` 然后定位到函数上, 接下来, 定位代码位
+   置的话, 可以利用特殊函数标记法, 向上查看, 有一个调用
+   ``__netcdf_MOD_nf90_get_var_1d_fourbyteint`` 的特殊函数, 然后汇编从下找, 能
+   够很快的找到代码出处::
+
+	  movq	-816(%rbp), %rdi        # 8-byte Reload
+	  addq	%rcx, %rdi
+	  movl	%r10d, (%rdi)
+	  movq	%rax, %rcx
+	  addq	$1, %rcx
+
+   并且通过注释, 我们知道这个是 ``%37`` 号基本块, 对应的ir为::
+
+      %60 = getelementptr inbounds i32* %54, i64 %59
+      %61 = load i32* %60, align 4, !tbaa !12
+      %62 = getelementptr inbounds %struct.appmd_t* %55, i64 %58, i32 0
+      store i32 %61, i32* %62, align 8, !tbaa !12
+      %63 = add nsw i64 %56, 1
+
+   阅读代码后发现, 这实际上是向一个结构体数组写入, fortran 先创建一个临时数组,
+   然后用nf系列函数初始化好值, 再用一个循环, 写入 blocks 结构体数组,
+   getelementptr 表明是像第0号元素写入, 阅读源码之后了解即为 blocks(:)%block_id
+
+   之后再了解到, 是有一个malloc被错误的删除了, 阅读Reduce的log知道是302行出现的
+   错误, 利用下面的代码暂时开启输出DDG的功能::
+
+      Dbg_EnablePrintGraph = true;
+      flag = noused(SI->getOperandUse(1))
+      Dbg_EnablePrintGraph = false;
+      flag = flag && noused_param(Arg);
+
+   最后排查出来是 noused 函数gep部分处理有误.
+
+7. 有时候也会出来其它的一些问题, 例如 double free 问题, 这个时候, 使用我们的大
+   杀器 valgrind, 相比gdb能获得更多的一些信息. 例如下面的一个 double free::
+
+      *** Error in `./cgpop.4': double free or corruption (fasttop): 0x0000000007be2600 ***
+      
+      Program received signal SIGABRT: Process abort signal.
+      
+      Backtrace for this error:
+      #0  0x7FA563A117D7
+      #1  0x7FA563A11DDE
+      #2  0x7FA563666C2F
+      #3  0x7FA563666BB9
+      #4  0x7FA563669FC7
+      #5  0x7FA5636A3E13
+      #6  0x7FA5636B00ED
+      #7  0x411769 in __mpi2s_gshalo_MOD_mpi2s_gshalo_init
+      #8  0x40F6AB in __linear_MOD_initdof
+      #9  0x41728F in __solvers_MOD_init_solvers
+
+   从上面的信息中, 只能看出来是和 mpi2s_gshalo_init 相关. 使用 valgrind 之后可
+   以了解到更加详细的信息::
+
+      ==28125== Invalid free() / delete / delete[] / realloc()
+      ==28125==    at 0x743CDEC: free (in /usr/lib/valgrind/vgpreload_memcheck-amd64-linux.so)
+      ==28125==    by 0x411769: __mpi2s_gshalo_MOD_mpi2s_gshalo_init (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==    by 0x40F6AB: __linear_MOD_initdof (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==    by 0x41728F: __solvers_MOD_init_solvers (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==    by 0x40C567: main (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==  Address 0xdd17810 is 0 bytes inside a block of size 96 free'd
+      ==28125==    at 0x743CDEC: free (in /usr/lib/valgrind/vgpreload_memcheck-amd64-linux.so)
+      ==28125==    by 0x41175D: __mpi2s_gshalo_MOD_mpi2s_gshalo_init (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==    by 0x40F6AB: __linear_MOD_initdof (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==    by 0x41728F: __solvers_MOD_init_solvers (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+      ==28125==    by 0x40C567: main (in /home/xiehuc/cgpop/mpi2s1D/cgpop.4)
+
+   不过valgrind中只能看到是同一个函数中引起的double free问题, 实际上要确定是具
+   体的位置, 还是得借助gdb. 很快, 我们锁定到ir出问题的两行::
+      
+      store i32 %133, i32* %nsend, align 4, !tbaa !102
+      call void @free(i8* %30) #0
+      call void @free(i8* %30) #0
+      %134 = load i32* %nrecv, align 4, !tbaa !102
+
+   真是很明显啊.
+
+   定位出来是由于 Force Reduce 中的 mpi_allreduce 直接将recvbuf 替换成了
+   sendbuf, 因此 free recvbuf 和 free sendbuf 就成了两个相同的free了. 
+   
+   解决方法是将 sendbuf 的 free强制删除, 虽然这个有些拆东墙补西墙的感觉。
+   
+   .. note::
+
+      不过后来将 all_reduce(send, recv) 替换成了 memcpy(send, recv)。这样错误的
+      概率要小一些。
+
 bad result
-==============
+============
+
+8. 如果运气比较好, 上面的Reduce也过去了, 也正常运行没有段错误了, 但是还可能会遇
+   到溢出的问题, 例如用 llvm-prof 查看 cgpop.1 (只进行了 PerfPred 过程, 检查第
+   一步是否是正确的插桩的), 可以看到::
+
+      ##      %% 	Frequency
+       1. 19.3163% 4294967295/2.2235e+10	__solvers_MOD_esolver() - 3
+       2. 19.3163% 4294967295/2.2235e+10	__simple_domain_MOD_create_local_block_ids() - 3
+       3. 19.3163% 4294967295/2.2235e+10	__timers_MOD_get_timer() - vector.body88
+       4. 19.3163% 4294965757/2.2235e+10	__mpi2s_gshalo_MOD_mpi2s_gshalo_init() - 10.i98
+       5. 6.74832% 1500487259/2.2235e+10	__linear_MOD_formhalodofck() - 6.i3
+       6. 6.51825% 1449332221/2.2235e+10	__linear_MOD_formhalodofck() - 8.i6
+
+   明显, 前4个都溢出了, 这在第一阶段似乎是难以理解的, 因为第一阶段没有进行任何
+   Reduce, 理应和原来的行为保持一致. 因此再查看下Edge的结果::
+
+      ##      %% 	Frequency
+       1. 21.4584% 694632755/3.23711e+09	__linear_MOD_formhalodofck() - 6.i3
+       2. 21.4582% 694626898/3.23711e+09	__linear_MOD_formhalodofck() - 8.i6
+       3. 8.93842% 289346526/3.23711e+09	__matrix_mod_MOD_matvec() - 4
+       4. 7.53339% 243864438/3.23711e+09	__mpi2s_gshalo_MOD_mpi2s_gshalo_init() - 14.i101
+       5. 7.53335% 243862899/3.23711e+09	__mpi2s_gshalo_MOD_mpi2s_gshalo_init() - 22.i111
+       6. 7.53335% 243862899/3.23711e+09	__mpi2s_gshalo_MOD_mpi2s_gshalo_init() - 20.i108
+       7. 7.53335% 243862899/3.23711e+09	__mpi2s_gshalo_MOD_mpi2s_gshalo_init() - 17.i104
+
+   除去溢出的那些不谈, 光是对 6.i3 基本块的预测结果就超出了1倍, 简直是不可接受
+   的. 而 ``esolver() - 3`` 应该是 0, ``create_local_block_ids() - 3`` 也是 0.
+   最后排查出来是由于 promote 操作导致在分支的时候, 将本不该进入循环所在分支的
+   情况也统计进去了. 具体的分析参见相关 notebook.
+
+misc
+========
 
 gdb advance usage
 ------------------
 
 在熟悉了gdb的高级使用之后, 就基本上不再需要下面的 ValueProfiling了.
 
-cgpop 日志
+cgpop log
 -----------
 
 一些无法消除的函数见下:
