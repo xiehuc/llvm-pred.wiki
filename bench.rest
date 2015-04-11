@@ -1,6 +1,9 @@
 ====================
-lmbench description
+Bench description
 ====================
+
+lmbench
+========
 
 `lmbench`_ 测试参数众多. 运行测试不难, 关键是如何理解, 如何使用其测试结果.
 
@@ -32,12 +35,28 @@ lmbench description
    double mul: 2.40 nanoseconds
    double div: 13.08 nanoseconds
 
-测试单机的 socket 通信时间(单机内部网络通信)的程式为 ``bin/bw_unix`` 和
-``bin/lat_unix``. 分别输出如下::
+.. warning:: outdated
 
-   AF_UNIX sock stream bandwidth: 1061.21 MB/sec
+   测试单机的 socket 通信时间(单机内部网络通信)的程式为 ``bin/bw_unix`` 和
+   ``bin/lat_unix``. 分别输出如下::
+   
+      AF_UNIX sock stream bandwidth: 1061.21 MB/sec
+   
+      AF_UNIX sock stream latency: 13.6871 microseconds
+   
+   啥意思? 暂时还不知道. 选择该参数的理由是肤浅没什么道理的, 单就是看名字觉得可能
+   相关. 也不排除以后换一个参数的可能.
 
-   AF_UNIX sock stream latency: 13.6871 microseconds
+mpbench
+========
 
-啥意思? 暂时还不知道. 选择该参数的理由是肤浅没什么道理的, 单就是看名字觉得可能
-相关. 也不排除以后换一个参数的可能.
+mpbench 是根据 “Beowulf集群系统性能评测” 文章中里面介绍了解到的，后来进入官网
+发现被集成进入了 LLCBench_ 。
+
+所以我们只需要研究下该工具数如何使用的就行了。
+
+从官网下载到源代码中，根据步骤编译，需要注意的是它继承了3个工具，我们只需要其中
+的 mpbench。所以在编译的过程中，进入该文件夹使用 make，直接只编译该项目，跳过其
+它两个。
+
+.. _LLCBench: http://icl.cs.utk.edu/projects/llcbench/index.htm
